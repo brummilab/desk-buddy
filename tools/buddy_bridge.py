@@ -60,7 +60,16 @@ NIGHT_SETTLE = 5 * 60                   # after he was last up to something (or 
 # No input for AWAY_AFTER: you're away (no fidgets); for DOZE_AFTER: he dozes off like at night.
 AWAY_AFTER = 10 * 60
 DOZE_AFTER = 30 * 60
-HELLO_AFTER_AWAY = 2 * 60               # back after at least this long locked (or dozed): he says hello
+HELLO_AFTER_AWAY = 60                   # back after at least this long locked: he says hello ("hello_after_min")
+
+
+def hello_after():
+    """Seconds you need to have been locked away before he says hello when you're back: "hello_after_min" in
+    config.json (re-read every time, so a change applies at once), else HELLO_AFTER_AWAY."""
+    try:
+        return max(0.0, float(read_config().get("hello_after_min")) * 60)
+    except (TypeError, ValueError):
+        return HELLO_AFTER_AWAY
 
 
 def night_hour(h):
@@ -976,7 +985,7 @@ class Presence:
         back = False
         with self.buddy.lock:
             if locked != self.locked:
-                if not locked and now - self.since >= HELLO_AFTER_AWAY:
+                if not locked and now - self.since >= hello_after():
                     back = True               # unlocked after a while away
                 log.info("presence: %s", "locked" if locked else "unlocked")
                 self.locked, self.since = locked, now

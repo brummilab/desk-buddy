@@ -130,8 +130,8 @@ small HTML page in Windows' own WebView2 (pywebview); it only talks to the bridg
 settings files, so changes apply straight away.
 
 **At your desk or away (Windows).** The bridge also watches whether you're at the computer. When you lock
-it he goes to sleep and keeps quiet, while his corner counters keep counting; unlock after a couple of
-minutes away and he wakes up and says hello. With no keyboard or mouse input for 10 minutes he stops
+it he goes to sleep and keeps quiet, while his corner counters keep counting; unlock after a minute or
+more away (`"hello_after_min"` in `config.json`) and he wakes up and says hello. With no keyboard or mouse input for 10 minutes he stops
 fidgeting, and after 30 minutes with nothing going on he dozes off until you're back. Claude needing you
 still wakes him whenever you're not locked. `"presence": false` in `config.json` turns this off.
 

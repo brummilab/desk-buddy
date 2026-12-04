@@ -1,6 +1,6 @@
 """Presence on Windows (class Presence): the lock screen and your last input decide whether you're at the
 computer. Runs anywhere: the Windows calls are replaced by a fake probe, and the clock by test_bridge's."""
-import unittest
+import json, os, unittest
 
 from test_bridge import bridge, BridgeTest
 
@@ -53,11 +53,21 @@ class PresenceTest(BridgeTest):
         self.assertIn("e hello", self.dev.sent)
         self.assertIn("hello", self.sounds.played)
 
+    def test_the_hello_threshold_comes_from_config(self):
+        with open(bridge.CONFIG_FILE, "w") as f: json.dump({"hello_after_min": 5}, f)
+        self.addCleanup(lambda: os.path.exists(bridge.CONFIG_FILE) and os.remove(bridge.CONFIG_FILE))
+        self.probe.locked = True
+        self.poll(5)
+        self.probe.locked = False
+        self.poll(4 * 60)                                  # 4 min away: under the 5 configured
+        self.assertNotIn("e hello", self.dev.sent)
+        self.assertEqual(bridge.hello_after(), 300)
+
     def test_a_quick_lock_gets_no_hello(self):
         self.probe.locked = True
         self.poll(5)
         self.probe.locked = False
-        self.poll(30)
+        self.poll(bridge.HELLO_AFTER_AWAY - 20)
         self.assertNotIn("e hello", self.dev.sent)
 
     def test_no_input_for_a_long_while_dozes_off_and_input_wakes_him(self):
