@@ -105,7 +105,7 @@ Lump soll auch ohne Claude als Windows-Maskottchen reagieren. Entschieden:
 - [x] **Schritt 2: Termine** (2026-12-04): kein neuer Code nötig. Das Feld in Lump Control übernahm beim Einfügen PowerShell-Text („PS C…“); der Link wurde dann per verdecktem Python-Befehl gesetzt (Länge 157). Log: `calendar: 2 upcoming meetings`. **To do:** Lump Control soll nur `https://…`-Links annehmen.
 - [x] **Schritt 3B: Benachrichtigungen** (Commit `afe8db6`): Die Brücke liest eine Kopie der Windows-Benachrichtigungsdatenbank. Outlook-Mail → Papierflieger, VIP (`"vips"`, nur Absender) → Brief bis Klopfen bzw. 30 min, Teams-Nachricht → Flieger, Teams-Anruf → Meeting-Alarm. Kein Betreff oder Text, keine Namen im Log. Auf dem Laptop bestätigt: Brief und Flieger ✔, Tests 181 OK. Teams noch nicht live getestet.
   - Erkenntnis: Das neue Outlook benachrichtigt **nur für das eigene Postfach**, nicht für Vivendi Support oder CareCenter Support (getestet mit einer Testmail). Die Benachrichtigung enthält Absender (Text 1 und `sender=`), Betreff, Vorschau und `upn` = eigenes Konto.
-- [ ] **Schritt 3A: Support-Postfächer** als zuschaltbares Modul über das klassische Outlook (COM, unsichtbar im Hintergrund), mit Gelesen-Status
+- [x] **Schritt 3A: Support-Postfächer** (Commit `97a9f1f`): klassisches Outlook unsichtbar über COM (`pywin32`), `"support_mailboxes"`; nur Kennungen ungelesener Mails. Brief bei neuer ungelesener Mail, weg beim Lesen (egal von wem), Klopfen oder nach 30 min; Zähler in Lump Control. Auf dem Laptop: beide Postfächer gefunden, Testmail an Vivendi Support → Brief ✔. Tests: 187 OK.
 - [ ] **Schritt 4:** Jira-Queue ITSD 72 (Queue bestätigt)
 
 ## Kinderzimmer-Idee
