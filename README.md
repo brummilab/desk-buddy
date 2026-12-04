@@ -129,6 +129,12 @@ in dark or light mode. Right-click for quick play, sound on/off and restarting t
 small HTML page in Windows' own WebView2 (pywebview); it only talks to the bridge's local API and its
 settings files, so changes apply straight away.
 
+**At your desk or away (Windows).** The bridge also watches whether you're at the computer. When you lock
+it he goes to sleep and keeps quiet, while his corner counters keep counting; unlock after a couple of
+minutes away and he wakes up and says hello. With no keyboard or mouse input for 10 minutes he stops
+fidgeting, and after 30 minutes with nothing going on he dozes off until you're back. Claude needing you
+still wakes him whenever you're not locked. `"presence": false` in `config.json` turns this off.
+
 How it differs from the Mac: his usage colour also follows the desktop app (which has no status line) by
 reading its own usage history, sounds play through Windows, and Chat and Cowork states aren't tracked
 yet (Code sessions are). `powershell -ExecutionPolicy Bypass -File tools\windows\bridge.ps1 -Status` (or `-Stop`, `-Start`) checks or restarts the bridge;

@@ -55,6 +55,12 @@ HTTP_PORT = 47823
 HOME = os.environ.get("DESKBUDDY_HOME") or os.path.expanduser("~/.desk-buddy")   # tests point this elsewhere
 NIGHT_START, NIGHT_END = 0, 8           # local hours: night (deep sleep under the blanket) is midnight to 8am
 NIGHT_SETTLE = 5 * 60                   # after he was last up to something (or you were), regular sleep this long first
+# Presence (Windows, class Presence): whether you're at the computer, from the lock screen and the time since
+# your last keyboard or mouse input. Locked: he sleeps (and keeps quiet) until you're back, then says hello.
+# No input for AWAY_AFTER: you're away (no fidgets); for DOZE_AFTER: he dozes off like at night.
+AWAY_AFTER = 10 * 60
+DOZE_AFTER = 30 * 60
+HELLO_AFTER_AWAY = 2 * 60               # back after at least this long locked (or dozed): he says hello
 
 
 def night_hour(h):
@@ -380,6 +386,30 @@ def win_foreground():
         return pid.value, psutil.Process(pid.value).exe()
     except Exception:
         return pid.value or None, ""
+
+
+def win_presence():
+    """Windows: (locked, seconds since your last keyboard or mouse input). Locked means the input desktop
+    can't be opened, which is the case on the lock screen (and with a disconnected Remote Desktop session)."""
+    import ctypes
+    from ctypes import wintypes
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    user32.OpenInputDesktop.restype = wintypes.HANDLE
+    user32.OpenInputDesktop.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    user32.CloseDesktop.argtypes = (wintypes.HANDLE,)
+    desk = user32.OpenInputDesktop(0, False, 0x0100)          # DESKTOP_SWITCHDESKTOP
+    locked = not desk
+    if desk:
+        user32.CloseDesktop(desk)
+
+    class LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+    info = LASTINPUTINFO(); info.cbSize = ctypes.sizeof(info)
+    idle = 0.0
+    if user32.GetLastInputInfo(ctypes.byref(info)):
+        kernel32.GetTickCount.restype = wintypes.DWORD
+        idle = ((kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000.0   # both wrap after 49.7 days
+    return locked, idle
 
 
 def is_claude_app(exe):
@@ -919,6 +949,58 @@ class StallWatch:
             self.file.close(); self.file = None
 
 
+class Presence:
+    """Windows: are you at the computer? Polls the lock screen and your last input every few seconds
+    (win_presence) and tells the buddy when that changes. Off with "presence": false in config.json."""
+
+    POLL = 2
+
+    def __init__(self, buddy, probe=None, start=True):
+        self.buddy, self.probe = buddy, probe or win_presence
+        self.locked, self.idle_s = False, 0.0
+        self.since = time.time()              # when the current state (locked / not) began
+        self.dozed = False                    # idle long enough that he dozed off
+        if start:
+            threading.Thread(target=self._run, daemon=True).start()
+
+    @property
+    def away(self):
+        return self.locked or self.idle_s >= AWAY_AFTER
+
+    @property
+    def dozing(self):
+        return not self.locked and self.idle_s >= DOZE_AFTER
+
+    def poll(self, now):
+        locked, idle = self.probe()
+        back = False
+        with self.buddy.lock:
+            if locked != self.locked:
+                if not locked and now - self.since >= HELLO_AFTER_AWAY:
+                    back = True               # unlocked after a while away
+                log.info("presence: %s", "locked" if locked else "unlocked")
+                self.locked, self.since = locked, now
+            if not locked and self.dozed and idle < AWAY_AFTER:
+                back = True                   # back at the keyboard after he dozed off
+            self.dozed = (not locked) and (idle >= DOZE_AFTER or (self.dozed and idle >= AWAY_AFTER))
+            self.idle_s = idle
+        if back:
+            self.buddy.welcome_back()
+        self.buddy.update()
+
+    def _run(self):
+        while True:
+            try:
+                if read_config().get("presence", True) is not False:
+                    self.poll(time.time())
+                elif self.locked or self.idle_s:
+                    with self.buddy.lock:
+                        self.locked, self.idle_s, self.dozed = False, 0.0, False
+            except Exception as e:
+                log.info("presence check failed: %s", e)
+            time.sleep(self.POLL)
+
+
 class Buddy:
     def __init__(self, dev=None, focus=None, sounds=None, start=True):
         self.lock = threading.Lock()
@@ -943,6 +1025,7 @@ class Buddy:
         self.working_since, self.long_played = None, False
         self.next_fidget = time.time() + random.uniform(*FIDGET_EVERY)
         self.focus = focus or Focus()
+        self.presence = None                      # Windows: class Presence (are you at the computer?)
         self.meeting_dismissed = set()            # meeting starts you've tapped to silence
         self.last_beat = 0.0
         self.saved = None                         # last state.json we wrote
@@ -1202,6 +1285,8 @@ class Buddy:
         now = time.time()
         h = time.localtime(now).tm_hour
         night = night_hour(h)
+        if self.presence and self.presence.locked:
+            log.info("sound %s skipped: you're away (locked)", moment); return False
         if (night and moment != "goodnight" and now - self.last_active > NIGHT_AWAKE
                 and self.sounds.settings().get("quiet_at_night", True)):
             log.info("sound %s skipped: night and you've been away", moment); return False
@@ -1271,6 +1356,9 @@ class Buddy:
 
     def _pick_mood_locked(self, now):
         self.counts_locked(now)                 # also drops forgotten sessions
+        p = self.presence
+        if p and p.locked:
+            return "night"                      # you're away: he sleeps; the corner counters keep counting
         m = self.next_meeting(now)
         if m and 0 <= now - m["start"] < MEETING_ALERT_SECS and m["start"] not in self.meeting_dismissed:
             return "meeting"                    # it's time: this beats everything, briefly
@@ -1279,6 +1367,8 @@ class Buddy:
         base = self.base_locked(now)
         if base != "alert" and self.letters_locked(now):
             return "letter"                     # a VIP wrote: beats everything but "needs you"
+        if base == "idle" and p and p.dozing:
+            return "night"                      # nothing going on and you've not touched the computer in a while
         return base
 
     def mood(self):
@@ -1291,7 +1381,7 @@ class Buddy:
             now = time.time()
             m, c = self.mood_locked(now), self.counts_locked(now)
         if force or m != self.sent_mood:
-            if m == "night" and self.sent_mood not in (None, "night"):
+            if m == "night" and self.sent_mood not in (None, "night") and night_hour(time.localtime(now).tm_hour):
                 night = time.strftime("%Y-%m-%d", time.localtime(now - NIGHT_END * 3600))
                 if self.goodnight_night != night:        # once a night, however often he dozes off
                     self.goodnight_night = night
@@ -1405,10 +1495,20 @@ class Buddy:
                 self.working_since, self.long_played = None, False
             if now >= self.next_fidget:
                 self.next_fidget = now + random.uniform(*FIDGET_EVERY)
-                if base == "idle" and now - self.last_active < 30 * 60:   # only if you're around
+                around = not self.presence.away if self.presence else now - self.last_active < 30 * 60
+                if base == "idle" and around:                             # only if you're around
                     play.append("fidget")
         for moment in dict.fromkeys(play):
             self.sound(moment)
+
+    def welcome_back(self):
+        """You're back (unlocked, or at the keyboard again after he dozed off): he wakes up and says hello."""
+        with self.lock:
+            self.last_active = time.time()
+        log.info("presence: welcome back")
+        self.update()
+        if self.event("hello"):
+            self.sound("hello")
 
     def event(self, name):
         # an event plays in its home mood (oops: working, hello: idle); the board walks
@@ -1462,6 +1562,8 @@ class Buddy:
                     "colour": self.colour(now), "usage": self.usage, "apps": APPS.list(),
                     "sound": bool(self.sounds.settings().get("enabled")),
                     "next_meeting": self.next_meeting(now),
+                    "presence": None if not self.presence else {"locked": self.presence.locked, "idle_s": int(self.presence.idle_s),
+                                                                "away": self.presence.away, "dozing": self.presence.dozing},
                     "focus": {"claude_in_front": self.focus.front, "account": getattr(self.focus, "account", None), "code_session": (self.focus.code_session or "")[:8],
                               "app_pages": sorted(getattr(getattr(self, "app", None), "visible", []))},
                     "app_watcher": None if not app or not app.seen else {"trusted": app.trusted, "last_report_s": int(now - app.seen)},
@@ -1899,5 +2001,6 @@ if __name__ == "__main__":
     buddy.slack = SlackWatch(buddy)
     if IS_WIN:
         buddy.app_usage = AppUsageFile(buddy)
+        buddy.presence = Presence(buddy)
     log.info("desk-buddy bridge listening on 127.0.0.1:%d", HTTP_PORT)
     http.server.ThreadingHTTPServer(("127.0.0.1", HTTP_PORT), Handler).serve_forever()
