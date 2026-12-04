@@ -111,7 +111,16 @@ Lump soll auch ohne Claude als Windows-Maskottchen reagieren. Entschieden:
 
 **Erinnerung:** Das Jira-Token „Lump“ vor dem 4.3.2027 erneuern.
 
-**Offene Kleinigkeiten:** Lump Control soll im Kalender-Feld nur `https://…`-Links annehmen; Teams-Nachricht und -Anruf live testen; prüfen, ob der Support-Brief nach dem Lesen verschwindet.
+**Erledigt (2026-12-04, Commit `3cd940c`):** Lump Control nimmt im Kalender-Feld nur noch eine einzelne `https://`-Adresse an (`webcal://` wird umgewandelt) und lädt das Formular bei jedem Öffnen neu, damit keine veralteten Werte zurückgeschrieben werden. Auf dem Laptop noch nicht aktualisiert.
+
+## Stand: Pause (2026-12-04)
+
+Lump läuft als Windows-Maskottchen auf Davids Laptop (Branch `windows-mascot`). Jetzt erst einmal Alltagserfahrung sammeln. Danach:
+- **Beobachten:** Kommt der Papierflieger zu oft? Bleibt der Brief zu lange? Funktionieren Teams-Nachricht und -Anruf? Verschwindet der Support-Brief nach dem Lesen? Stört das unsichtbare klassische Outlook (doppelte Benachrichtigungen, Arbeitsspeicher)?
+- **Wartet:** Antwort bzw. Merge von jakedev796 auf [jakedev796/desk-buddy#1](https://github.com/jakedev796/desk-buddy/pull/1)
+- **Wartet:** Waveshare-Board für den Kinderzimmer-Lump
+- **Später:** SQL-Überwachung für Care Center und Vivendi; Jira-Token vor dem 4.3.2027 erneuern
+- **Wiedereinstieg:** Auf dem Laptop zuerst `git pull` auf `windows-mascot`, dann Tests und `install.ps1`
 
 ## Kinderzimmer-Idee
 
