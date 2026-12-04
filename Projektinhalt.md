@@ -99,9 +99,18 @@ Lump soll auch ohne Claude als Windows-Maskottchen reagieren. Entschieden:
 - **Datenschutz:** Lump zeigt nur Anzahlen und Zustände, nie Inhalte; Care Center und Vivendi nur über die Postfächer, keine Fachdaten.
 - **Später:** SQL-Überwachung (fehlgeschlagene Jobs bzw. Schnittstellen) für Care Center und Vivendi.
 
+## Fortschritt Windows-Maskottchen
+
+- [x] **Schritt 1: am Platz** (Branch `windows-mascot`, bis Commit `26e5cc8`): Sperren → schläft und ist still, Entsperren nach ≥ 1 min → Hallo (`hello_after_min`), 10 min ohne Eingabe → kein Zappeln, 30 min → döst. Sperre über das Sitzungs-Sperrkennzeichen (`WTSQuerySessionInformation`); die erste Methode (`OpenInputDesktop`) erkannte nur die Anmeldemaske und wurde ersetzt. Auf dem Laptop bestätigt (2026-12-04), Tests: 168 OK.
+- [ ] **Schritt 2: Termine:** kein neuer Code nötig; ICS-Link („nur beschäftigt“) in Lump Control → Settings → Calendar eintragen, Log `calendar: N upcoming meetings` prüfen
+- [ ] **Schritt 3:** Benachrichtigungen (Outlook: eigenes Postfach, Vivendi, CareCenter, VIP; Teams)
+- [ ] **Schritt 4:** Jira-Queue ITSD 72 (Queue bestätigt)
+
 ## Kinderzimmer-Idee
 
 Am USB-Netzteil läuft Lump im Offline-Modus: dösen, zappeln, Klopf-Gags; Nachtschlaf nur mit WLAN (Uhrzeit). **Kein Lautsprecher auf dem Board**, Töne kamen vom Laptop. Nachrüsten ginge mit einem I2S-Verstärker (z. B. MAX98357A) plus Lautsprecher und Firmware-Arbeit. Glaswürfel: kindersicher aufstellen.
+
+**Eigenes Gerät für die Kinder bestellt (2026-12-04):** Waveshare **ESP32-S3-Touch-LCD-1.54-EN** (Amazon), ohne Akku. 1,54", 240×240, ST7789 wie Lumps Board, QMI8658 (Klopfen), Touchscreen, ES8311 mit Verstärker und **Lautsprecher**, 2 Mikrofone, 16 MB Flash / 8 MB PSRAM, Kunststoffgehäuse, 3 Tasten. Geringer Portierungsaufwand: neue Pins plus Tonausgabe. Geplant als eigenes Projekt „Kinderzimmer-Lump“ (Ton aus dem Gerät, ohne Computer, Nachtschlaf über WLAN-Zeit, Gags per Klopfen, Tippen oder Tasten), sobald das Board da ist. Gebraucht werden außerdem ein USB-C-Datenkabel zum Flashen und ein 5-V-Steckernetzteil.
 
 ## Nächste Stufen
 
