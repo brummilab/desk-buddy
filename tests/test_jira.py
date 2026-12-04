@@ -19,7 +19,7 @@ class FakeJira:
             vals = [{"key": k, "fields": ({"priority": {"name": p}} if p else {})} for k, p in self.tickets.items()]
             start = (params or {}).get("start", 0)
             return {"values": vals[start:start + 50], "isLastPage": start + 50 >= len(vals)}
-        if path == "/rest/api/3/search/jql":
+        if path in ("/rest/api/3/search/jql", "/rest/api/2/search"):
             return {"issues": [{"key": k, "fields": {"priority": {"name": "High"}}} for k in self.tickets]}
         raise AssertionError("unexpected call " + path)
 
@@ -70,8 +70,15 @@ class Jira(BridgeTest):
         self.poll()
         self.api.tickets = {"ITSD-6": None}
         self.poll()
-        self.assertIn("/rest/api/3/search/jql", self.api.calls)
+        self.assertIn("/rest/api/3/search/jql", self.api.calls)          # Jira Cloud's search
         self.assertEqual(self.b.mood(), "letter")            # the lookup says High
+
+    def test_jira_data_center_uses_its_own_search(self):
+        dc = ("https://service.example.org", "", "pat", "ITSD", "72")
+        self.w.poll(dc)
+        self.api.tickets = {"ITSD-7": None}
+        self.w.poll(dc)
+        self.assertIn("/rest/api/2/search", self.api.calls)
 
     def test_settings_need_everything_and_a_queue_number(self):
         self.addCleanup(lambda: os.path.exists(bridge.CONFIG_FILE) and os.remove(bridge.CONFIG_FILE))
@@ -80,6 +87,9 @@ class Jira(BridgeTest):
         self.assertEqual(bridge.JiraWatch.settings(), ("https://example.atlassian.net", "me@example.org", "t", "ITSD", "72"))
         with open(bridge.CONFIG_FILE, "w") as f: json.dump({**cfg, "jira_queue": "ITSD"}, f)
         self.assertIsNone(bridge.JiraWatch.settings())
+        dc = {"jira_site": "service.example.org", "jira_token": "pat", "jira_queue": "ITSD/72"}   # Data Center: no email
+        with open(bridge.CONFIG_FILE, "w") as f: json.dump(dc, f)
+        self.assertEqual(bridge.JiraWatch.settings(), ("https://service.example.org", "", "pat", "ITSD", "72"))
 
     def test_only_get_requests_and_no_token_in_the_log(self):
         import urllib.request
@@ -101,7 +111,15 @@ class Jira(BridgeTest):
         finally:
             urllib.request.urlopen = orig
         self.assertEqual([r.get_method() for r in sent], ["GET"])
+        self.assertTrue(sent[0].get_header("Authorization").startswith("Basic "))       # Cloud: email + token
         self.assertNotIn("secret-token", "\n".join(logs.output))
+        self.w._cfg = ("https://service.example.org", "", "pat-123", "ITSD", "72")     # Data Center: bearer
+        urllib.request.urlopen = fake_urlopen
+        try:
+            self.w._get("/rest/servicedeskapi/servicedesk")
+        finally:
+            urllib.request.urlopen = orig
+        self.assertEqual(sent[1].get_header("Authorization"), "Bearer pat-123")
 
 
 if __name__ == "__main__":

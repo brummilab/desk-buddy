@@ -2250,11 +2250,12 @@ class JiraError(Exception):
 
 
 class JiraWatch:
-    """A Jira Service Management queue (Jira Cloud), e.g. your "My tickets" queue.
+    """A Jira Service Management queue, e.g. your "My tickets" queue, in Jira Cloud or Jira Data Center.
 
-    config.json: "jira_site" (yourname.atlassian.net), "jira_email" and "jira_token" (an Atlassian API token),
+    config.json: "jira_site" (yourname.atlassian.net, or your own Jira's address), "jira_token", and
     "jira_queue" ("<project key>/<queue id>", e.g. "ITSD/72"; the id is the number at the end of the queue's
-    address). Every JIRA_EVERY seconds it lists the queue's tickets: their keys and priorities only, through
+    address). Jira Cloud: an Atlassian API token plus "jira_email", the account's address (basic auth).
+    Jira Data Center: a personal access token from your Jira profile and no "jira_email" (bearer auth). Every JIRA_EVERY seconds it lists the queue's tickets: their keys and priorities only, through
     read-only calls (GET). The token is never logged.
 
     What's in the queue when the bridge starts is old news. A ticket that turns up later sends a paper plane
@@ -2282,7 +2283,7 @@ class JiraWatch:
         site = site if site.startswith("https://") else ("https://" + site if site else "")
         email, token = (cfg.get("jira_email") or "").strip(), (cfg.get("jira_token") or "").strip()
         project, _, queue = (cfg.get("jira_queue") or "").strip().partition("/")
-        if not (site and email and token and project and queue.strip().isdigit()):
+        if not (site and token and project and queue.strip().isdigit()):
             return None
         return site, email, token, project.strip().upper(), queue.strip()
 
@@ -2291,8 +2292,11 @@ class JiraWatch:
         import base64, urllib.error, urllib.parse, urllib.request
         site, email, token = self._cfg[:3]
         url = site + path + ("?" + urllib.parse.urlencode(params) if params else "")
-        auth = base64.b64encode(f"{email}:{token}".encode()).decode()
-        req = urllib.request.Request(url, headers={"Authorization": "Basic " + auth, "Accept": "application/json"}, method="GET")
+        if email:                                 # Jira Cloud: API token with the account's address
+            auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
+        else:                                     # Jira Data Center: personal access token
+            auth = "Bearer " + token
+        req = urllib.request.Request(url, headers={"Authorization": auth, "Accept": "application/json"}, method="GET")
         try:
             with urllib.request.urlopen(req, timeout=20) as r:
                 return json.loads(r.read().decode("utf-8"))
@@ -2319,7 +2323,9 @@ class JiraWatch:
                 break
         missing = [k for k, p in out.items() if p is None]
         if missing:                           # the queue doesn't show priority as a column: ask for it
-            res = self.api("/rest/api/3/search/jql", {"jql": "key in (%s)" % ",".join(missing[:100]), "fields": "priority", "maxResults": 100})
+            cloud = (self._cfg or ("",))[0].endswith(".atlassian.net")
+            res = self.api("/rest/api/3/search/jql" if cloud else "/rest/api/2/search",
+                           {"jql": "key in (%s)" % ",".join(missing[:100]), "fields": "priority", "maxResults": 100})
             for it in res.get("issues") or []:
                 out[it["key"]] = ((it.get("fields") or {}).get("priority") or {}).get("name")
         return out

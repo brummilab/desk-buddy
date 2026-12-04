@@ -154,8 +154,9 @@ new counts. It needs pywin32 (install.ps1 adds it). The hidden Outlook may show 
 turn those off once in the classic Outlook's options if they bother you.
 
 **Jira Service Management queue (optional).** Point him at a queue, such as your "My tickets" queue, with
-`"jira_site": "yourname.atlassian.net"`, `"jira_email"`, `"jira_token"` (an Atlassian API token) and
-`"jira_queue": "<project key>/<queue number>"` in `config.json`. Every two minutes he reads the ticket keys
+`"jira_site"`, `"jira_token"` and `"jira_queue": "<project key>/<queue number>"` in `config.json`. Jira Cloud
+(`yourname.atlassian.net`): an Atlassian API token plus `"jira_email"`. Jira Data Center (your own address):
+a personal access token from your Jira profile, and no `"jira_email"`. Every two minutes he reads the ticket keys
 and priorities (read-only calls; the token never reaches the log). A new ticket sends a paper plane; an urgent
 one (Highest, High, Hoch, Critical ..., or your own list in `"jira_urgent"`) makes him hold up a letter until
 you tap the glass or the ticket leaves the queue. Lump Control shows how many are in the queue and urgent.
