@@ -478,6 +478,9 @@ class ControlWindow:
             mins = float(mins) if mins else None
         except ValueError:
             self.say("Letter minutes must be a number"); return
+        v["calendar_ics"], problem = calendar_link(v["calendar_ics"])
+        if problem:
+            self.say(problem); return
         vips = parse_vips(v.pop("slack_vips"))
         old = read_json(CONFIG_FILE)
         update_json(CONFIG_FILE, {**v, "slack_vips": vips or None, "slack_vip_minutes": mins})
@@ -492,6 +495,19 @@ class ControlWindow:
 
     def hide(self):
         self.root.withdraw()
+
+
+def calendar_link(value):
+    """(link, problem): the calendar link to save (webcal:// becomes https://), or a message why it isn't one.
+    Catches what a paste can go wrong with, such as a PowerShell prompt or several lines pasted instead."""
+    v = (value or "").strip()
+    if not v:
+        return "", None
+    if v.lower().startswith("webcal://"):
+        v = "https://" + v[len("webcal://"):]
+    if any(c.isspace() for c in v) or not v.lower().startswith(("https://", "http://")):
+        return None, "The calendar link must be a single address starting with https:// (nothing was saved)"
+    return v, None
 
 
 # ---------- the new window: an HTML page in Windows' own WebView2 (pywebview) ----------
@@ -694,6 +710,9 @@ class Api:
             mins = float(mins) if mins else None
         except ValueError:
             return {"ok": False, "message": "Letter minutes must be a number"}
+        v["calendar_ics"], problem = calendar_link(v["calendar_ics"])
+        if problem:
+            return {"ok": False, "message": problem}
         old = read_json(CONFIG_FILE)
         update_json(CONFIG_FILE, {**v, "slack_vips": parse_vips(v.pop("slack_vips")) or None, "slack_vip_minutes": mins})
         if v["calendar_ics"] != old.get("calendar_ics", "") or v["my_email"] != old.get("my_email", ""):

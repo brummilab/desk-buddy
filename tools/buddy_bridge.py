@@ -329,6 +329,10 @@ class Calendar:
         url = (cfg.get("calendar_ics") or "").strip()
         if not url:
             return
+        if url.lower().startswith("webcal://"):
+            url = "https://" + url[len("webcal://"):]
+        if not url.lower().startswith(("https://", "http://")) or any(c.isspace() for c in url):
+            raise ValueError("calendar_ics isn't a link (it should be one address starting with https://)")
         import datetime, urllib.request
         import icalendar, recurring_ical_events
         data = urllib.request.urlopen(url, timeout=20).read()

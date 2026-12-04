@@ -283,6 +283,7 @@ function wire() {
     tab.addEventListener("click", () => {
       for (const t of document.querySelectorAll(".tab")) t.setAttribute("aria-selected", String(t === tab));
       for (const p of document.querySelectorAll(".page")) p.classList.toggle("hidden", p.id !== "page-" + tab.dataset.tab);
+      if (tab.dataset.tab === "settings") formFilled = false;   // fresh values each time, not stale ones from earlier
     });
   }
   $("theme").addEventListener("click", () => {
@@ -333,7 +334,9 @@ function wire() {
     e.preventDefault();
     const f = e.target, values = {};
     for (const k of ["lump_host", "calendar_ics", "my_email", "slack_token", "slack_vips", "slack_vip_minutes"]) values[k] = f.elements[k].value;
-    await act(api().save_settings(values));
+    const res = await api().save_settings(values);
+    toast(res);
+    if (res && res.ok) formFilled = false;          // show what was saved
   });
 }
 

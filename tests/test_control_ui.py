@@ -104,6 +104,16 @@ class ApiTest(unittest.TestCase):
         self.assertNotIn("my_email", cfg)
         self.assertFalse(self.api.save_settings({"slack_vip_minutes": "soon"})["ok"])
 
+    def test_a_pasted_prompt_is_not_saved_as_the_calendar_link(self):
+        control.update_json(self.cfg, {"calendar_ics": "https://x/good.ics"})
+        base = {"lump_host": "", "my_email": "", "slack_token": "", "slack_vips": "", "slack_vip_minutes": ""}
+        r = self.api.save_settings({**base, "calendar_ics": "PS C:\\WINDOWS\\system32> https://x/cal.ics"})
+        self.assertFalse(r["ok"])
+        self.assertEqual(control.read_json(self.cfg)["calendar_ics"], "https://x/good.ics")   # untouched
+        self.assertTrue(self.api.save_settings({**base, "calendar_ics": "webcal://x/cal.ics"})["ok"])
+        self.assertEqual(control.read_json(self.cfg)["calendar_ics"], "https://x/cal.ics")
+        self.assertEqual(control.calendar_link(""), ("", None))
+
     def test_gag_names_are_friendly(self):
         labels = {a["name"]: a["label"] for a in self.api.animations()}
         self.assertEqual(labels, {"tap": "Random gag", "moto": "Ring of fire", "fidget_toss": "Fidget: toss", "disco": "Disco"})
