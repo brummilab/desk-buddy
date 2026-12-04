@@ -61,8 +61,12 @@ Invoke-Checked $Python @("-m", "pip", "-q", "install", "--disable-pip-version-ch
 Invoke-Checked $Python @("-m", "pip", "-q", "install", "--disable-pip-version-check", "pyserial", "psutil", "icalendar", "recurring-ical-events")
 # Lump Control's packages on their own: if one has no wheel for this Python (pywebview needs pythonnet),
 # the bridge still gets installed, and Lump Control falls back to its plain Tk window.
-& $Python -m pip -q install --disable-pip-version-check pystray pillow pywebview
-if ($LASTEXITCODE) { Write-Warning "Lump Control's extras (pystray, pillow, pywebview) didn't install: the bridge is fine; Lump Control may be limited." }
+# pystray and pillow first and on their own (the tray icon needs only these), then pywebview, which pulls in
+# pythonnet: if that has no wheel for this Python, the tray still works and the window falls back to Tk.
+& $Python -m pip -q install --disable-pip-version-check pystray pillow
+if ($LASTEXITCODE) { Write-Warning "Lump Control's tray packages (pystray, pillow) didn't install: the bridge is fine; Lump Control won't have a tray icon." }
+& $Python -m pip -q install --disable-pip-version-check pywebview
+if ($LASTEXITCODE) { Write-Warning "pywebview didn't install: Lump Control uses its plain Tk window instead." }
 Copy-Item (Join-Path $Root "tools\buddy_bridge.py") (Join-Path $RT "bridge.py") -Force
 # Lump Control's window (an HTML page shown in WebView2) and the board's own drawings, which it shows him with
 New-Item -ItemType Directory -Force (Join-Path $RT "ui") | Out-Null
@@ -105,4 +109,4 @@ try {
 Start-Process -FilePath (Join-Path $Venv "Scripts\pythonw.exe") -ArgumentList "`"$(Join-Path $RT 'control.py')`"" -WorkingDirectory $RT
 & (Join-Path $PSScriptRoot "bridge.ps1") -Status
 Write-Output "Lump Control is in the tray (the ^ by the clock): click Lump to open it."
-Write-Output "Installed. It starts by itself when you log in. Next, if you haven't yet: $Python tools\install_hooks.py"
+Write-Output "Installed. It starts by itself when you log in. Next, if you haven't yet: & `"$Python`" tools\install_hooks.py"
