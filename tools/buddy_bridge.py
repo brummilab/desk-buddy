@@ -397,19 +397,70 @@ def win_foreground():
         return pid.value or None, ""
 
 
-def win_presence():
-    """Windows: (locked, seconds since your last keyboard or mouse input). Locked means the input desktop
-    can't be opened, which is the case on the lock screen (and with a disconnected Remote Desktop session)."""
+def win_session_locked():
+    """Windows: is this session locked? From the session's own lock flag (WTSQuerySessionInformation,
+    WTSSessionInfoEx), which stays set for as long as the lock screen is up, picture and sign-in alike.
+    None if Windows won't say."""
     import ctypes
     from ctypes import wintypes
-    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+
+    class LEVEL1(ctypes.Structure):           # WTSINFOEX_LEVEL1_W
+        _fields_ = [("SessionId", wintypes.ULONG), ("SessionState", ctypes.c_int), ("SessionFlags", wintypes.LONG),
+                    ("WinStationName", wintypes.WCHAR * 33), ("UserName", wintypes.WCHAR * 21),
+                    ("DomainName", wintypes.WCHAR * 18)] + \
+                   [(n, wintypes.LARGE_INTEGER) for n in ("LogonTime", "ConnectTime", "DisconnectTime", "LastInputTime", "CurrentTime")] + \
+                   [(n, wintypes.DWORD) for n in ("IncomingBytes", "OutgoingBytes", "IncomingFrames", "OutgoingFrames",
+                                                  "IncomingCompressedBytes", "OutgoingCompressedBytes")]
+
+    class DATA(ctypes.Union):
+        _fields_ = [("WTSInfoExLevel1", LEVEL1)]
+
+    class INFOEX(ctypes.Structure):           # WTSINFOEXW
+        _fields_ = [("Level", wintypes.DWORD), ("Data", DATA)]
+
+    wts = ctypes.windll.wtsapi32
+    wts.WTSQuerySessionInformationW.argtypes = (wintypes.HANDLE, wintypes.DWORD, ctypes.c_int,
+                                                ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.DWORD))
+    wts.WTSQuerySessionInformationW.restype = wintypes.BOOL
+    wts.WTSFreeMemory.argtypes = (ctypes.c_void_p,)
+    buf, size = ctypes.c_void_p(), wintypes.DWORD()
+    # this server, this session (WTS_CURRENT_SESSION), WTSSessionInfoEx (25)
+    if not wts.WTSQuerySessionInformationW(None, 0xFFFFFFFF, 25, ctypes.byref(buf), ctypes.byref(size)) or not buf.value:
+        return None
+    try:
+        if size.value < ctypes.sizeof(INFOEX):
+            return None
+        info = ctypes.cast(buf, ctypes.POINTER(INFOEX)).contents
+        flags = info.Data.WTSInfoExLevel1.SessionFlags if info.Level == 1 else None
+        # WTS_SESSIONSTATE_LOCK = 0, _UNLOCK = 1, _UNKNOWN = -1 (Windows 8 and later; Windows 7 had them swapped)
+        return {0: True, 1: False}.get(flags)
+    finally:
+        wts.WTSFreeMemory(buf)
+
+
+def win_input_desktop_closed():
+    """Fallback: the input desktop can't be opened while the sign-in screen is up (but it can while only the
+    lock screen's picture shows, so this alone misses most of a lock)."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
     user32.OpenInputDesktop.restype = wintypes.HANDLE
     user32.OpenInputDesktop.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     user32.CloseDesktop.argtypes = (wintypes.HANDLE,)
     desk = user32.OpenInputDesktop(0, False, 0x0100)          # DESKTOP_SWITCHDESKTOP
-    locked = not desk
     if desk:
         user32.CloseDesktop(desk)
+    return not desk
+
+
+def win_presence():
+    """Windows: (locked, seconds since your last keyboard or mouse input)."""
+    import ctypes
+    from ctypes import wintypes
+    locked = win_session_locked()
+    if locked is None:
+        locked = win_input_desktop_closed()
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
 
     class LASTINPUTINFO(ctypes.Structure):
         _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
