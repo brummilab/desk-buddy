@@ -83,7 +83,25 @@
 - [ ] WLAN (nicht mit dem Firmen-WLAN; das Passwort liegt unverschlüsselt auf dem Board)
 - [x] Rückmeldung an den Autor von PR #2 gepostet (2026-11-25): Testergebnis und Korrekturen, Angebot eines PRs gegen seinen Branch.
 - [x] Autor (jakedev796) hat geantwortet und um einen PR gegen seinen Branch `windows-support` gebeten. PR gestellt (2026-11-25): [jakedev796/desk-buddy#1](https://github.com/jakedev796/desk-buddy/pull/1) (`brummilab:windows-pr2-fixes` → `windows-support`). Sein Review abwarten; nach dem Merge landen die Korrekturen in [joebentham/desk-buddy#2](https://github.com/joebentham/desk-buddy/pull/2).
+- [x] Review des Autors (26.11.) umgesetzt (2026-12-04, Commit `1442ab0`): Hooks in Exec-Form mit `curl` statt `curl.exe`, ältere Hooks werden beim erneuten Installieren ersetzt, Tests `HookForms`; `pystray`/`pillow` getrennt von `pywebview`; Hinweis in `install.ps1` mit Anführungszeichen. **Testsuite auf Davids Laptop: 158 Tests OK** (Windows 11, Python 3.11).
 - [ ] Offen beim Autor: Datenordner `%LOCALAPPDATA%\Claude-Data\claude_<id>` wird als zweites Konto geführt (er schaut es sich an).
+
+## Windows-Maskottchen (Planung 2026-12-04, Branch `windows-mascot`)
+
+Lump soll auch ohne Claude als Windows-Maskottchen reagieren. Entschieden:
+- **Quellen:** am Platz (Sperren/Entsperren/Leerlauf), Termine, Benachrichtigungen (Outlook, Teams), Jira-Queue „Meine Tickets“ (ITSD, Queue 72, zu bestätigen).
+- **Kein Entra/Graph.** David nutzt das **neue Outlook** (`olk`), das keine COM-Schnittstelle hat. Mails kommen daher aus den **Windows-Benachrichtigungen** (lokale Benachrichtigungs-Datenbank). Geprüft: Auch Mails an Vivendi Support und CareCenter Support erzeugen Benachrichtigungen. Einschränkung: kein „gelesen“-Status.
+- **Termine:** Kalender in Outlook als ICS **„nur beschäftigt“** veröffentlicht (neue Links; die alten mit Titeln wurden aufgehoben). Der Link kommt nur lokal in `config.json` und nie ins Repo oder in den Chat.
+- **Jira:** Token vom Jira-MCP wiederverwenden (Davids Entscheidung), nur lesende Abfragen, nur lokal in `config.json`.
+- **Vorrang:** gesperrt > Claude braucht dich > Meeting > Support/VIP-Brief > Claude arbeitet > Papierflieger (Mail, Teams) > Leerlauf.
+- **Reaktionen:** Support-Postfächer und VIP-Absender → Brief bis Antippen (spätestens 30 min); sonstige Mail und Teams → einmal Papierflieger; Teams-Anruf → Meeting-Alarm.
+- **VIP-Liste:** eine Person, nur in der lokalen `config.json` (Namen nie ins öffentliche Repo).
+- **Datenschutz:** Lump zeigt nur Anzahlen und Zustände, nie Inhalte; Care Center und Vivendi nur über die Postfächer, keine Fachdaten.
+- **Später:** SQL-Überwachung (fehlgeschlagene Jobs bzw. Schnittstellen) für Care Center und Vivendi.
+
+## Kinderzimmer-Idee
+
+Am USB-Netzteil läuft Lump im Offline-Modus: dösen, zappeln, Klopf-Gags; Nachtschlaf nur mit WLAN (Uhrzeit). **Kein Lautsprecher auf dem Board**, Töne kamen vom Laptop. Nachrüsten ginge mit einem I2S-Verstärker (z. B. MAX98357A) plus Lautsprecher und Firmware-Arbeit. Glaswürfel: kindersicher aufstellen.
 
 ## Nächste Stufen
 
