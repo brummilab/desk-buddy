@@ -67,6 +67,9 @@ Invoke-Checked $Python @("-m", "pip", "-q", "install", "--disable-pip-version-ch
 if ($LASTEXITCODE) { Write-Warning "Lump Control's tray packages (pystray, pillow) didn't install: the bridge is fine; Lump Control won't have a tray icon." }
 & $Python -m pip -q install --disable-pip-version-check pywebview
 if ($LASTEXITCODE) { Write-Warning "pywebview didn't install: Lump Control uses its plain Tk window instead." }
+# pywin32: the support-mailbox watch talks to the classic Outlook through it (only if "support_mailboxes" is set)
+& $Python -m pip -q install --disable-pip-version-check pywin32
+if ($LASTEXITCODE) { Write-Warning "pywin32 didn't install: the support-mailbox watch can't run; everything else is fine." }
 Copy-Item (Join-Path $Root "tools\buddy_bridge.py") (Join-Path $RT "bridge.py") -Force
 # Lump Control's window (an HTML page shown in WebView2) and the board's own drawings, which it shows him with
 New-Item -ItemType Directory -Force (Join-Path $RT "ui") | Out-Null

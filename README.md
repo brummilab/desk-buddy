@@ -144,6 +144,15 @@ arrive while it runs. It takes just the app and the sender, never the subject or
 The new Outlook only notifies for your own mailbox, not for shared mailboxes you've added.
 `"notifications": false` turns this off.
 
+**Shared support mailboxes (Windows, optional).** For shared mailboxes, which the new Outlook doesn't notify
+for, the bridge can go through the classic Outlook if it's installed with the same mailboxes: set
+`"support_mailboxes": ["Team Support", ...]` (names as Outlook shows them; part of a name is enough). It
+then starts the classic Outlook hidden and checks each mailbox's inbox every minute, by message id only.
+Mail that arrives unread makes him hold up a letter until it's read (by anyone) or you tap the glass; what
+was unread when the bridge started doesn't count. Lump Control's Status tab shows each mailbox's unread and
+new counts. It needs pywin32 (install.ps1 adds it). The hidden Outlook may show its own new-mail alerts:
+turn those off once in the classic Outlook's options if they bother you.
+
 How it differs from the Mac: his usage colour also follows the desktop app (which has no status line) by
 reading its own usage history, sounds play through Windows, and Chat and Cowork states aren't tracked
 yet (Code sessions are). `powershell -ExecutionPolicy Bypass -File tools\windows\bridge.ps1 -Status` (or `-Stop`, `-Start`) checks or restarts the bridge;

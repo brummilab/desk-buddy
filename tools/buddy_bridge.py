@@ -146,6 +146,10 @@ PLANE_FRESH = 10 * 60                   # older messages (the bridge was down, t
 # the meeting alarm while it rings (RING_SECS at most; a tap silences it).
 TOAST_EVERY = 10
 RING_SECS = 45
+# Shared support mailboxes (class SupportWatch), which the new Outlook doesn't notify for: read through the
+# classic Outlook (installed alongside, started hidden), every SUPPORT_EVERY seconds.
+SUPPORT_EVERY = 60
+SUPPORT_SCAN_MAX = 500                  # unread mails looked at per mailbox, at most
 
 os.makedirs(HOME, exist_ok=True)
 log = logging.getLogger("bridge")
@@ -1645,6 +1649,8 @@ class Buddy:
                     "sound": bool(self.sounds.settings().get("enabled")),
                     "next_meeting": self.next_meeting(now),
                     "notifications": getattr(getattr(self, "toasts", None), "status", None),
+                    "support": None if not getattr(self, "support", None) else
+                               {"status": self.support.status, "boxes": dict(self.support.counts)},
                     "presence": None if not self.presence else {"locked": self.presence.locked, "idle_s": int(self.presence.idle_s),
                                                                 "away": self.presence.away, "dozing": self.presence.dozing},
                     "focus": {"claude_in_front": self.focus.front, "account": getattr(self.focus, "account", None), "code_session": (self.focus.code_session or "")[:8],
@@ -2131,6 +2137,105 @@ class ToastWatch:
             time.sleep(TOAST_EVERY)
 
 
+def support_mailboxes():
+    """Shared mailboxes to watch ("support_mailboxes" in config.json: names as Outlook shows them, a list or
+    comma separated; a part of the name is enough)."""
+    v = read_config().get("support_mailboxes") or []
+    if isinstance(v, str):
+        v = v.split(",")
+    return [str(n).strip() for n in v if str(n).strip()]
+
+
+class SupportWatch:
+    """Windows: new mail in shared support mailboxes, through the classic Outlook.
+
+    The new Outlook doesn't notify for shared mailboxes and has no interface for other programs, and Graph
+    needs an Entra app. The classic Outlook, where it's installed with the same mailboxes, does have one (COM):
+    this starts it hidden if it isn't running and, every SUPPORT_EVERY seconds, lists the unread mails in each
+    configured mailbox's inbox, by id only (no sender, subject or text is read).
+
+    What's unread when the bridge starts is old news. A mail that arrives unread after that makes him hold up a
+    letter, which goes away when those new mails are read (by anyone), or when you tap the glass ("seen it":
+    whatever is unread then stops counting as new), or when the letter time runs out. Lump Control shows each
+    mailbox's unread and new counts. Off unless "support_mailboxes" is set."""
+
+    def __init__(self, buddy, start=True):
+        self.buddy = buddy
+        self.seen = {}                        # mailbox -> ids of unread mails that are no longer news
+        self.counts = {}                      # mailbox -> {"unread": n, "new": n}
+        self.status = "off"
+        self._app = None
+        if start:
+            threading.Thread(target=self._run, daemon=True).start()
+
+    def fetch(self, names):
+        """{mailbox display name: [ids of unread mails in its inbox]} for the stores matching `names`."""
+        import win32com.client
+        if self._app is None:
+            self._app = win32com.client.Dispatch("Outlook.Application")   # starts the classic Outlook hidden
+        out = {}
+        for store in self._app.Session.Stores:
+            name = store.DisplayName
+            if not any(n.lower() in name.lower() for n in names):
+                continue
+            items = store.GetDefaultFolder(6).Items.Restrict("[UnRead] = True")      # 6: olFolderInbox
+            ids, item = [], items.GetFirst()
+            while item is not None and len(ids) < SUPPORT_SCAN_MAX:
+                ids.append(item.EntryID)
+                item = items.GetNext()
+            out[name] = ids
+        return out
+
+    def poll(self, names):
+        import hashlib
+        found = self.fetch(names)
+        for box, ids in found.items():
+            ids, key = set(ids), "support:" + box
+            if box not in self.seen:
+                self.seen[box] = set(ids)         # first look: what's already unread is old news
+            with self.buddy.lock:
+                had = key in self.buddy.letters
+                live = key in self.buddy.letters_locked(time.time())
+            if had and not live:                  # tapped away or timed out: what's unread now has been seen
+                self.seen[box] |= ids
+                self.buddy.slack_read(key)
+            self.seen[box] &= ids                 # mails read since stop mattering
+            new = ids - self.seen[box]
+            self.counts[box] = {"unread": len(ids), "new": len(new)}
+            if new:
+                ts = hashlib.sha1("\n".join(sorted(new)).encode()).hexdigest()[:12]   # changes when another arrives
+                self.buddy.slack_letter(key, box, ts)
+            elif live:
+                self.buddy.slack_read(key)       # every new one has been read
+        for box in list(self.counts):
+            if box not in found:                  # no longer configured or found
+                self.counts.pop(box, None)
+        missing = [n for n in names if not any(n.lower() in b.lower() for b in found)]
+        self.status = "watching" + (f" (not found in Outlook: {', '.join(missing)})" if missing else "")
+
+    def _run(self):
+        failed = None
+        com = False
+        while True:
+            names = support_mailboxes()
+            try:
+                if not names:
+                    self.status, self.counts = "off", {}
+                else:
+                    if not com:
+                        import pythoncom
+                        pythoncom.CoInitialize()      # COM, in this thread
+                        com = True
+                    self.poll(names)
+                    failed = None
+            except Exception as e:
+                why = f"{type(e).__name__}: {e}"
+                if why != failed:
+                    log.info("support mailboxes: can't read them through Outlook: %s", why)
+                failed, self.status, self._app = why, "error: " + type(e).__name__, None
+            time.sleep(SUPPORT_EVERY)
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -2200,5 +2305,6 @@ if __name__ == "__main__":
         buddy.app_usage = AppUsageFile(buddy)
         buddy.presence = Presence(buddy)
         buddy.toasts = ToastWatch(buddy)
+        buddy.support = SupportWatch(buddy)
     log.info("desk-buddy bridge listening on 127.0.0.1:%d", HTTP_PORT)
     http.server.ThreadingHTTPServer(("127.0.0.1", HTTP_PORT), Handler).serve_forever()
