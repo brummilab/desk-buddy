@@ -141,6 +141,11 @@ SLACK_EVERY = 20                        # seconds between polls
 SLACK_VIP_HOLD = 30 * 60                # a VIP's letter goes away by itself after this, read or not
 PLANE_GAP = 60                          # at most one paper plane a minute, however many messages land
 PLANE_FRESH = 10 * 60                   # older messages (the bridge was down, the Mac asleep) get no plane
+# Windows notifications (class ToastWatch): new mail in the new Outlook and Teams messages, read from Windows'
+# own notification store. A VIP ("vips" in config.json) gets a letter, anyone else a paper plane, a Teams call
+# the meeting alarm while it rings (RING_SECS at most; a tap silences it).
+TOAST_EVERY = 10
+RING_SECS = 45
 
 os.makedirs(HOME, exist_ok=True)
 log = logging.getLogger("bridge")
@@ -1086,6 +1091,7 @@ class Buddy:
         self.next_fidget = time.time() + random.uniform(*FIDGET_EVERY)
         self.focus = focus or Focus()
         self.presence = None                      # Windows: class Presence (are you at the computer?)
+        self.ringing_until = 0.0                  # a Teams call is ringing (meeting alarm) until then
         self.meeting_dismissed = set()            # meeting starts you've tapped to silence
         self.last_beat = 0.0
         self.saved = None                         # last state.json we wrote
@@ -1252,18 +1258,25 @@ class Buddy:
             log.info("slack: letter from %s read", l.get("from"))
             self.update()
 
-    def slack_plane(self, sender, kind):
+    def slack_plane(self, sender, kind, source="slack"):
         """A DM or @-mention from anyone else: a paper plane, once. Not while he needs you (Claude wins),
         at the meeting alarm, mid-celebration, at night, or within PLANE_GAP of the last one."""
         now = time.time()
         with self.lock:
             mood = self.mood_locked(now)
             if mood in ("alert", "meeting", "done", "night") or now - self.last_plane < PLANE_GAP:
-                log.info("slack: %s from %s, no plane (%s)", kind, sender, mood if mood in ("alert", "meeting", "done", "night") else "one just flew")
+                log.info("%s: %s from %s, no plane (%s)", source, kind, sender, mood if mood in ("alert", "meeting", "done", "night") else "one just flew")
                 return False
             self.last_plane = now
-        log.info("slack: %s from %s -> plane", kind, sender)
+        log.info("%s: %s from %s -> plane", source, kind, sender)
         return self.event("tap_plane")
+
+    def ring(self):
+        """A Teams call is coming in: the meeting alarm while it rings (RING_SECS at most, or until a tap)."""
+        with self.lock:
+            self.ringing_until = time.time() + RING_SECS
+        log.info("teams: call -> meeting alarm")
+        self.update()
 
     def _set(self, s, state, now):
         """Record a session's new state; a finish starts a celebration and a "check me" mark."""
@@ -1316,19 +1329,26 @@ class Buddy:
 
     def tapped(self):
         """You tapped the glass. What it means depends on what he's showing:
-        meeting alarm -> silence it; needs you -> "seen it", snooze 2 min (amber dots stay);
-        awake with unread results -> mark them read so he can sleep. Otherwise the board giggles."""
+        meeting alarm or a ringing call -> silence it; needs you -> "seen it", snooze 2 min (amber dots stay);
+        a VIP's letter -> put it away; awake with unread results -> mark them read so he can sleep.
+        Otherwise the board giggles."""
         now = time.time()
         with self.lock:
             mood, base = self.mood_locked(now), self.base_locked(now)
             m = self.next_meeting(now)
-            if mood == "meeting" and m:
+            if mood == "meeting" and now < self.ringing_until:
+                self.ringing_until = 0.0; what = "call alarm silenced"
+            elif mood == "meeting" and m:
                 self.meeting_dismissed.add(m["start"]); what = "meeting alarm silenced"
             elif base == "alert":
                 for st in self.sessions.values():
                     if self._effective(st, now) == "alert":
                         st["snooze"] = now + TAP_SNOOZE
                 what = "needs-you snoozed"
+            elif self.letters_locked(now):
+                for l in self.letters.values():
+                    l["expired"] = True                   # put away: "seen it"
+                what = "letter put away"
             elif base == "awake":
                 for st in self.sessions.values():
                     st.pop("unseen", None)
@@ -1419,6 +1439,8 @@ class Buddy:
         p = self.presence
         if p and p.locked:
             return "night"                      # you're away: he sleeps; the corner counters keep counting
+        if now < self.ringing_until:
+            return "meeting"                    # a Teams call is ringing
         m = self.next_meeting(now)
         if m and 0 <= now - m["start"] < MEETING_ALERT_SECS and m["start"] not in self.meeting_dismissed:
             return "meeting"                    # it's time: this beats everything, briefly
@@ -1622,6 +1644,7 @@ class Buddy:
                     "colour": self.colour(now), "usage": self.usage, "apps": APPS.list(),
                     "sound": bool(self.sounds.settings().get("enabled")),
                     "next_meeting": self.next_meeting(now),
+                    "notifications": getattr(getattr(self, "toasts", None), "status", None),
                     "presence": None if not self.presence else {"locked": self.presence.locked, "idle_s": int(self.presence.idle_s),
                                                                 "away": self.presence.away, "dozing": self.presence.dozing},
                     "focus": {"claude_in_front": self.focus.front, "account": getattr(self.focus, "account", None), "code_session": (self.focus.code_session or "")[:8],
@@ -1994,6 +2017,120 @@ class AppUsageFile:
 buddy = None
 
 
+def vip_names():
+    """Names on your VIP list ("vips" in config.json: a list, or names separated by commas), lower-cased."""
+    v = read_config().get("vips") or []
+    if isinstance(v, str):
+        v = v.split(",")
+    return [str(n).strip().lower() for n in v if str(n).strip()]
+
+
+class ToastWatch:
+    """Windows: new mail (the new Outlook) and Teams messages and calls, from the notifications Windows shows.
+
+    The new Outlook has no interface other programs can use, so this reads Windows' own notification store
+    (%LOCALAPPDATA%\\Microsoft\\Windows\\Notifications\\wpndatabase.db, an SQLite file; a copy is read, never
+    the original). Only notifications that arrive while the bridge runs count. From each it takes the app and
+    the sender, never the subject or the text, and logs neither: a VIP ("vips" in config.json) gets a letter
+    (until you tap the glass, or the letter time runs out), anyone else a paper plane, a Teams call the meeting
+    alarm. The new Outlook only notifies for your own mailbox, not for shared ones you've added.
+    Off with "notifications": false in config.json."""
+
+    DB = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Notifications", "wpndatabase.db")
+    QUERY = ("select n.Id, h.PrimaryId, n.Payload from Notification n join NotificationHandler h"
+             " on h.RecordId = n.HandlerId where n.Type = 'toast' and n.Id > ? order by n.Id")
+
+    def __init__(self, buddy, start=True, db=None):
+        self.buddy, self.db = buddy, db or self.DB
+        self.last_id = None                   # newest notification already looked at (None: not started yet)
+        self.status = "starting"
+        if start:
+            threading.Thread(target=self._run, daemon=True).start()
+
+    @staticmethod
+    def source_of(app):
+        a = (app or "").lower()
+        if "outlookforwindows" in a or "microsoft.office.outlook" in a:
+            return "outlook"
+        if "teams" in a:
+            return "teams"
+        return None
+
+    @staticmethod
+    def classify(app, payload, vips):
+        """(source, what) for one notification: what is "call", "vip", "plane", or None (not for him)."""
+        source = ToastWatch.source_of(app)
+        if not source:
+            return None, None
+        import urllib.parse
+        import xml.etree.ElementTree as ET
+        raw = payload.decode("utf-8", "ignore") if isinstance(payload, (bytes, bytearray, memoryview)) else str(payload or "")
+        try:
+            root = ET.fromstring(bytes(raw, "utf-8") if isinstance(raw, str) else raw)
+        except ET.ParseError:
+            return source, None
+        scenario = (root.get("scenario") or "").lower()
+        if source == "teams" and scenario == "incomingcall":
+            return source, "call"
+        if scenario in ("reminder", "alarm"):
+            return source, None                 # calendar reminders: the calendar (calendar_ics) covers meetings
+        texts = [t.text or "" for t in root.iter("text")]
+        sender = texts[0] if texts else ""
+        m = re.search(r"(?:^|&)sender=([^&]*)", urllib.parse.unquote(urllib.parse.unquote(root.get("launch") or "")))
+        who = (sender + " " + (m.group(1) if m else "")).lower()
+        return source, ("vip" if any(v in who for v in vips) else "plane")
+
+    def rows(self, after):
+        """New toast notifications since `after`, from a fresh copy of the store (it's in use by Windows)."""
+        import shutil, sqlite3
+        tmp = os.path.join(HOME, "wpn")
+        os.makedirs(tmp, exist_ok=True)
+        for ext in ("", "-wal", "-shm"):
+            dst = os.path.join(tmp, "wpndatabase.db" + ext)
+            if os.path.exists(self.db + ext):
+                shutil.copyfile(self.db + ext, dst)
+            elif os.path.exists(dst):
+                os.remove(dst)
+        db = sqlite3.connect(os.path.join(tmp, "wpndatabase.db"))
+        try:
+            return db.execute(self.QUERY, (after,)).fetchall()
+        finally:
+            db.close()
+
+    def poll(self):
+        rows = self.rows(self.last_id or 0)
+        if self.last_id is None:                  # first look: what's already there is old news
+            self.last_id = max([r[0] for r in rows] or [0])
+            self.status = "watching"
+            return
+        vips = vip_names()
+        for nid, app, payload in rows:
+            self.last_id = max(self.last_id, nid)
+            source, what = self.classify(app, payload, vips)
+            if what == "call":
+                self.buddy.ring()
+            elif what == "vip":
+                self.buddy.slack_letter(f"{source}:{nid}", f"{source} VIP", str(nid))
+            elif what == "plane":
+                self.buddy.slack_plane(source.capitalize(), "message" if source == "teams" else "mail", source=source)
+
+    def _run(self):
+        failed = None
+        while True:
+            try:
+                if read_config().get("notifications", True) is False:
+                    self.status, self.last_id = "off", None
+                else:
+                    self.poll()
+                    failed = None
+            except Exception as e:
+                why = f"{type(e).__name__}: {e}"
+                if why != failed:                 # say it once, not every 10 s
+                    log.info("notifications: can't read Windows' notifications: %s", why)
+                failed, self.status = why, "error: " + type(e).__name__
+            time.sleep(TOAST_EVERY)
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -2062,5 +2199,6 @@ if __name__ == "__main__":
     if IS_WIN:
         buddy.app_usage = AppUsageFile(buddy)
         buddy.presence = Presence(buddy)
+        buddy.toasts = ToastWatch(buddy)
     log.info("desk-buddy bridge listening on 127.0.0.1:%d", HTTP_PORT)
     http.server.ThreadingHTTPServer(("127.0.0.1", HTTP_PORT), Handler).serve_forever()

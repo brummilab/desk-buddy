@@ -135,6 +135,15 @@ more away (`"hello_after_min"` in `config.json`) and he wakes up and says hello.
 fidgeting, and after 30 minutes with nothing going on he dozes off until you're back. Claude needing you
 still wakes him whenever you're not locked. `"presence": false` in `config.json` turns this off.
 
+**Mail and Teams (Windows).** New mail in the new Outlook sends a paper plane round him, and so does a Teams
+message; a Teams call shows the meeting alarm while it rings. Put the people who matter in `config.json` as
+`"vips": ["First Last", ...]` (as Outlook or Teams shows their name) and their messages make him hold up a
+letter until you tap the glass (`"slack_vip_minutes"` at most, 30 by default). The bridge reads the
+notifications Windows itself shows, from a copy of Windows' notification store, and only notices ones that
+arrive while it runs. It takes just the app and the sender, never the subject or the text, and logs neither.
+The new Outlook only notifies for your own mailbox, not for shared mailboxes you've added.
+`"notifications": false` turns this off.
+
 How it differs from the Mac: his usage colour also follows the desktop app (which has no status line) by
 reading its own usage history, sounds play through Windows, and Chat and Cowork states aren't tracked
 yet (Code sessions are). `powershell -ExecutionPolicy Bypass -File tools\windows\bridge.ps1 -Status` (or `-Stop`, `-Start`) checks or restarts the bridge;
