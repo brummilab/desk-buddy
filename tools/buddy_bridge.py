@@ -150,6 +150,9 @@ RING_SECS = 45
 # classic Outlook (installed alongside, started hidden), every SUPPORT_EVERY seconds.
 SUPPORT_EVERY = 60
 SUPPORT_SCAN_MAX = 500                  # unread mails looked at per mailbox, at most
+# A Jira Service Management queue (class JiraWatch), read with your own API token every JIRA_EVERY seconds.
+JIRA_EVERY = 120
+JIRA_URGENT = ("highest", "high", "höchste", "hoch", "sehr hoch", "kritisch", "critical", "blocker", "urgent", "dringend")
 
 os.makedirs(HOME, exist_ok=True)
 log = logging.getLogger("bridge")
@@ -1273,7 +1276,10 @@ class Buddy:
                 return False
             self.last_plane = now
         log.info("%s: %s from %s -> plane", source, kind, sender)
-        return self.event("tap_plane")
+        if not self.event("tap_plane"):
+            return False
+        self.sound("plane")
+        return True
 
     def ring(self):
         """A Teams call is coming in: the meeting alarm while it rings (RING_SECS at most, or until a tap)."""
@@ -1281,6 +1287,7 @@ class Buddy:
             self.ringing_until = time.time() + RING_SECS
         log.info("teams: call -> meeting alarm")
         self.update()
+        self.sound("ring")
 
     def _set(self, s, state, now):
         """Record a session's new state; a finish starts a celebration and a "check me" mark."""
@@ -1649,6 +1656,8 @@ class Buddy:
                     "sound": bool(self.sounds.settings().get("enabled")),
                     "next_meeting": self.next_meeting(now),
                     "notifications": getattr(getattr(self, "toasts", None), "status", None),
+                    "jira": None if not getattr(self, "jira", None) else
+                            {"status": self.jira.status, "queue": self.jira.label, **self.jira.counts},
                     "support": None if not getattr(self, "support", None) else
                                {"status": self.support.status, "boxes": dict(self.support.counts)},
                     "presence": None if not self.presence else {"locked": self.presence.locked, "idle_s": int(self.presence.idle_s),
@@ -2236,6 +2245,132 @@ class SupportWatch:
             time.sleep(SUPPORT_EVERY)
 
 
+class JiraError(Exception):
+    pass
+
+
+class JiraWatch:
+    """A Jira Service Management queue (Jira Cloud), e.g. your "My tickets" queue.
+
+    config.json: "jira_site" (yourname.atlassian.net), "jira_email" and "jira_token" (an Atlassian API token),
+    "jira_queue" ("<project key>/<queue id>", e.g. "ITSD/72"; the id is the number at the end of the queue's
+    address). Every JIRA_EVERY seconds it lists the queue's tickets: their keys and priorities only, through
+    read-only calls (GET). The token is never logged.
+
+    What's in the queue when the bridge starts is old news. A ticket that turns up later sends a paper plane
+    round him; one with an urgent priority (JIRA_URGENT, or "jira_urgent" in config.json) makes him hold up a
+    letter until you tap the glass, the letter time runs out, or the ticket leaves the queue.
+    Lump Control shows how many tickets are in the queue and how many are urgent."""
+
+    def __init__(self, buddy, start=True, api=None):
+        self.buddy = buddy
+        self.api = api or self._get
+        self.known = None                     # ticket keys already seen (None: not started)
+        self.raised = set()                   # urgent tickets he's holding (or held) a letter for
+        self.counts = {}
+        self.status, self.label = "off", None
+        self._desk = {}                       # project key -> service desk id
+        self._cfg = None
+        if start:
+            threading.Thread(target=self._run, daemon=True).start()
+
+    @staticmethod
+    def settings():
+        """(site, email, token, project, queue id), or None if the Jira settings aren't complete."""
+        cfg = read_config()
+        site = (cfg.get("jira_site") or "").strip().rstrip("/")
+        site = site if site.startswith("https://") else ("https://" + site if site else "")
+        email, token = (cfg.get("jira_email") or "").strip(), (cfg.get("jira_token") or "").strip()
+        project, _, queue = (cfg.get("jira_queue") or "").strip().partition("/")
+        if not (site and email and token and project and queue.strip().isdigit()):
+            return None
+        return site, email, token, project.strip().upper(), queue.strip()
+
+    def _get(self, path, params=None):
+        """GET a Jira REST path with your token (basic auth), as JSON. Read-only by construction."""
+        import base64, urllib.error, urllib.parse, urllib.request
+        site, email, token = self._cfg[:3]
+        url = site + path + ("?" + urllib.parse.urlencode(params) if params else "")
+        auth = base64.b64encode(f"{email}:{token}".encode()).decode()
+        req = urllib.request.Request(url, headers={"Authorization": "Basic " + auth, "Accept": "application/json"}, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            raise JiraError({401: "not signed in: check jira_email and jira_token",
+                             403: "no access to that queue", 404: "queue not found: check jira_queue"}.get(e.code, f"HTTP {e.code}")) from None
+
+    def queue(self, project, queue):
+        """{ticket key: priority name} for every ticket in the queue."""
+        if project not in self._desk:
+            desks = self.api("/rest/servicedeskapi/servicedesk", {"limit": 100}).get("values") or []
+            match = [d for d in desks if str(d.get("projectKey", "")).upper() == project]
+            if not match:
+                raise JiraError(f"no service desk for project {project}")
+            self._desk[project] = str(match[0]["id"])
+        out, start = {}, 0
+        while True:
+            page = self.api(f"/rest/servicedeskapi/servicedesk/{self._desk[project]}/queue/{queue}/issue", {"start": start, "limit": 50})
+            for it in page.get("values") or []:
+                prio = ((it.get("fields") or {}).get("priority") or {}).get("name")
+                out[it["key"]] = prio
+            start += len(page.get("values") or [])
+            if page.get("isLastPage", True) or not page.get("values") or start >= 500:
+                break
+        missing = [k for k, p in out.items() if p is None]
+        if missing:                           # the queue doesn't show priority as a column: ask for it
+            res = self.api("/rest/api/3/search/jql", {"jql": "key in (%s)" % ",".join(missing[:100]), "fields": "priority", "maxResults": 100})
+            for it in res.get("issues") or []:
+                out[it["key"]] = ((it.get("fields") or {}).get("priority") or {}).get("name")
+        return out
+
+    @staticmethod
+    def urgent(prio):
+        extra = read_config().get("jira_urgent") or []
+        names = [str(n).strip().lower() for n in (extra.split(",") if isinstance(extra, str) else extra)] or list(JIRA_URGENT)
+        return (prio or "").strip().lower() in names
+
+    def poll(self, settings):
+        self._cfg = settings
+        project, qid = settings[3], settings[4]
+        self.label = f"{project} queue {qid}"
+        items = self.queue(project, qid)
+        keys = set(items)
+        if self.known is None:
+            self.known = set(keys)            # first look: what's there is old news
+        new = keys - self.known
+        self.known |= keys
+        urgent_new = {k for k in new if self.urgent(items[k])}
+        for k in sorted(urgent_new):
+            self.raised.add(k)
+            log.info("jira: urgent %s -> letter", k)
+            self.buddy.slack_letter("jira:" + k, "Jira", k)
+        if new - urgent_new:
+            self.buddy.slack_plane("Jira", "ticket", source="jira")
+        for k in sorted(self.raised - keys):  # left the queue (done, or moved on): letter away
+            self.raised.discard(k)
+            self.buddy.slack_read("jira:" + k)
+        self.counts = {"in_queue": len(keys), "urgent": sum(1 for p in items.values() if self.urgent(p))}
+        self.status = "watching"
+
+    def _run(self):
+        failed = None
+        while True:
+            try:
+                s = self.settings()
+                if not s:
+                    self.status, self.counts = "off", {}
+                else:
+                    self.poll(s)
+                    failed = None
+            except Exception as e:
+                why = str(e) if isinstance(e, JiraError) else type(e).__name__
+                if why != failed:
+                    log.info("jira: can't read the queue: %s", why)
+                failed, self.status = why, "error: " + why
+            time.sleep(JIRA_EVERY)
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -2306,5 +2441,6 @@ if __name__ == "__main__":
         buddy.presence = Presence(buddy)
         buddy.toasts = ToastWatch(buddy)
         buddy.support = SupportWatch(buddy)
+    buddy.jira = JiraWatch(buddy)               # works on a Mac too, once the jira_* settings are there
     log.info("desk-buddy bridge listening on 127.0.0.1:%d", HTTP_PORT)
     http.server.ThreadingHTTPServer(("127.0.0.1", HTTP_PORT), Handler).serve_forever()

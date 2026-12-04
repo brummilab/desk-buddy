@@ -172,13 +172,19 @@ function render(s) {
   $("no-sessions").classList.toggle("hidden", sess.length > 0 || !up);
   // support mailboxes (read through the classic Outlook): unread and new since you last tapped
   const sup = (up && st.support) || null, boxes = Object.entries((sup && sup.boxes) || {});
-  $("support-title").classList.toggle("hidden", !sup || sup.status === "off");
+  const jira = (up && st.jira && st.jira.status !== "off") ? st.jira : null;
+  $("support-title").classList.toggle("hidden", (!sup || sup.status === "off") && !jira);
   $("support").replaceChildren(...boxes.map(([name, v]) => el("div", { class: "item" },
     el("span", { class: "sdot " + (v.new ? "alert" : "done") }),
     el("span", { class: "name" }, name),
     el("span", { class: "meta" }, v.new ? v.new + " new" : "nothing new"),
     el("span", { class: "meta" }, v.unread + " unread"))),
-    ...(sup && sup.status !== "off" && sup.status !== "watching" ? [el("div", { class: "empty" }, sup.status)] : []));
+    ...(sup && sup.status !== "off" && sup.status !== "watching" ? [el("div", { class: "empty" }, sup.status)] : []),
+    ...(jira ? [el("div", { class: "item" },
+      el("span", { class: "sdot " + (jira.urgent ? "alert" : "done") }),
+      el("span", { class: "name" }, "Jira " + (jira.queue || "")),
+      el("span", { class: "meta" }, jira.status === "watching" ? (jira.urgent || 0) + " urgent" : jira.status),
+      el("span", { class: "meta" }, (jira.in_queue || 0) + " in queue"))] : []));
 
   // play page
   for (const b of document.querySelectorAll(".tile")) b.classList.toggle("current", board && b.dataset.mood === shown);

@@ -61,6 +61,16 @@ MOMENTS = {
         "a": [S(1, 1.05, .4, vol=.7), S(1.26, .9, .4, gap=.1, vol=.6)],
         "b": [S(1, d=.16, vol=.7), S(1.12, d=.16, gap=.02, vol=.7), S(1, .94, .3, gap=.02, vol=.7)],
     },
+    # messages (Slack, Outlook, Teams, Jira, support mailboxes): a letter held up, a paper plane, a call ringing
+    "slack_vip": {
+        "a": [S(1.5, d=.14), S(1.26, d=.32, gap=.06)],                       # ding-dong: a letter for you
+    },
+    "plane": {
+        "a": [S(1, 1.68, .34, vol=.7, atk=.08)],                             # a quick whoosh up
+    },
+    "ring": {
+        "a": [S(1.68, d=.1), S(1.68, d=.1, gap=.06), S(1.68, d=.1, gap=.06), S(1.26, d=.2, gap=.14)],
+    },
     "goodnight": {
         "a": [S(1.5, .8, .7, vol=.6, atk=.12), S(.84, d=.25, gap=.15, vol=.4)],
         "b": [S(1.5, d=.3, vol=.6), S(1.26, d=.3, gap=.04, vol=.6), S(1, d=.55, gap=.04, vol=.55)],
@@ -134,6 +144,19 @@ def main():
         os.makedirs(HOME, exist_ok=True)
         shutil.copy(DEFAULTS, SETTINGS)
         print("installed default settings:", SETTINGS)
+    else:                                                     # moments added since: on as in the defaults
+        with open(SETTINGS, encoding="utf-8") as f:
+            cfg = json.load(f)
+        with open(DEFAULTS, encoding="utf-8") as f:
+            defaults = json.load(f)
+        added = [m for m in defaults.get("moments", {}) if m not in cfg.setdefault("moments", {})]
+        if added:
+            for m in added:
+                cfg["moments"][m] = defaults["moments"][m]
+            with open(SETTINGS + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(cfg, f, indent=2)
+            os.replace(SETTINGS + ".tmp", SETTINGS)
+            print("new sound moments in", SETTINGS + ":", ", ".join(added))
     voice = json.load(open(SETTINGS)).get("voice", {})
     base, tempo, breath = voice.get("pitch", 530), voice.get("speed", .95), voice.get("breath", .06)
     os.makedirs(OUT, exist_ok=True)
