@@ -128,6 +128,12 @@ Am USB-Netzteil läuft Lump im Offline-Modus: dösen, zappeln, Klopf-Gags; Nacht
 
 **Eigenes Gerät für die Kinder bestellt (2026-12-04):** Waveshare **ESP32-S3-Touch-LCD-1.54-EN** (Amazon), ohne Akku. 1,54", 240×240, ST7789 wie Lumps Board, QMI8658 (Klopfen), Touchscreen, ES8311 mit Verstärker und **Lautsprecher**, 2 Mikrofone, 16 MB Flash / 8 MB PSRAM, Kunststoffgehäuse, 3 Tasten. Geringer Portierungsaufwand: neue Pins plus Tonausgabe. Geplant als eigenes Projekt „Kinderzimmer-Lump“ (Ton aus dem Gerät, ohne Computer, Nachtschlaf über WLAN-Zeit, Gags per Klopfen, Tippen oder Tasten), sobald das Board da ist. Gebraucht werden außerdem ein USB-C-Datenkabel zum Flashen und ein 5-V-Steckernetzteil.
 
+## GitHub-Abgleich (2026-12-04)
+
+- Unser PR **jakedev796/desk-buddy#1 ist gemergt**; die Korrekturen stecken damit auch in upstream PR #2 (und Jakes PR #3 „Remote Lump“). Upstream #2, #3, #4 noch offen.
+- Upstream `main` (`51d50c5`, Mac-Menüleisten-Lump, Bridge-Logging, Slack-VIP-@-Erwähnungen) übernommen: in `main` (`5a86cbf`, konfliktfrei) und `windows-mascot` (`5c96f47`, Konflikt in `tools/buddy_bridge.py` gelöst: beide Seiten behalten). Tests auf dem Laptop stehen aus.
+- `lump-family` bleibt bis nach Weihnachten auf dem bisherigen Stand.
+
 ## Nächste Stufen
 
 - **Stufe 2 (Fokus):** steckt in PR #2; Test steht noch aus (siehe „Noch offen“).
