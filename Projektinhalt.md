@@ -102,8 +102,10 @@ Lump soll auch ohne Claude als Windows-Maskottchen reagieren. Entschieden:
 ## Fortschritt Windows-Maskottchen
 
 - [x] **Schritt 1: am Platz** (Branch `windows-mascot`, bis Commit `26e5cc8`): Sperren → schläft und ist still, Entsperren nach ≥ 1 min → Hallo (`hello_after_min`), 10 min ohne Eingabe → kein Zappeln, 30 min → döst. Sperre über das Sitzungs-Sperrkennzeichen (`WTSQuerySessionInformation`); die erste Methode (`OpenInputDesktop`) erkannte nur die Anmeldemaske und wurde ersetzt. Auf dem Laptop bestätigt (2026-12-04), Tests: 168 OK.
-- [ ] **Schritt 2: Termine:** kein neuer Code nötig; ICS-Link („nur beschäftigt“) in Lump Control → Settings → Calendar eintragen, Log `calendar: N upcoming meetings` prüfen
-- [ ] **Schritt 3:** Benachrichtigungen (Outlook: eigenes Postfach, Vivendi, CareCenter, VIP; Teams)
+- [x] **Schritt 2: Termine** (2026-12-04): kein neuer Code nötig. Das Feld in Lump Control übernahm beim Einfügen PowerShell-Text („PS C…“); der Link wurde dann per verdecktem Python-Befehl gesetzt (Länge 157). Log: `calendar: 2 upcoming meetings`. **To do:** Lump Control soll nur `https://…`-Links annehmen.
+- [x] **Schritt 3B: Benachrichtigungen** (Commit `afe8db6`): Die Brücke liest eine Kopie der Windows-Benachrichtigungsdatenbank. Outlook-Mail → Papierflieger, VIP (`"vips"`, nur Absender) → Brief bis Klopfen bzw. 30 min, Teams-Nachricht → Flieger, Teams-Anruf → Meeting-Alarm. Kein Betreff oder Text, keine Namen im Log. Auf dem Laptop bestätigt: Brief und Flieger ✔, Tests 181 OK. Teams noch nicht live getestet.
+  - Erkenntnis: Das neue Outlook benachrichtigt **nur für das eigene Postfach**, nicht für Vivendi Support oder CareCenter Support (getestet mit einer Testmail). Die Benachrichtigung enthält Absender (Text 1 und `sender=`), Betreff, Vorschau und `upn` = eigenes Konto.
+- [ ] **Schritt 3A: Support-Postfächer** als zuschaltbares Modul über das klassische Outlook (COM, unsichtbar im Hintergrund), mit Gelesen-Status
 - [ ] **Schritt 4:** Jira-Queue ITSD 72 (Queue bestätigt)
 
 ## Kinderzimmer-Idee
