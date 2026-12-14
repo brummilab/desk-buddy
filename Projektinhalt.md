@@ -138,3 +138,16 @@ Am USB-Netzteil läuft Lump im Offline-Modus: dösen, zappeln, Klopf-Gags; Nacht
 
 - **Stufe 2 (Fokus):** steckt in PR #2; Test steht noch aus (siehe „Noch offen“).
 - **Stufe 3 (Chat/Cowork):** UI-Automation-Baum der Windows-Claude-App (Electron) untersuchen und ein Python-Helfer, der dieselbe JSON an `/app` schickt wie der Swift-Helfer.
+
+## Rückbau am Arbeitslaptop (2026-12-14)
+
+Die Lump-Einrichtung wurde auf Wunsch vollständig vom Arbeitslaptop entfernt:
+
+- Claude-Code-Hooks und Statuszeile entfernt (`install_hooks.py --uninstall`).
+- Brücke und Lump Control gestoppt und aus dem Autostart genommen (`install.ps1 -Uninstall`).
+- Das von der Brücke versteckt gestartete klassische Outlook beendet (Support-Postfach-Zähler entfällt damit).
+- Laufzeitordner `~/.desk-buddy` gelöscht (Einstellungen, Töne, Protokolle, Jira-Token).
+- Noch zu tun: Jira-API-Token „Lump“ im Atlassian-Konto widerrufen.
+
+Auf dem Board laufen stattdessen eigenständige Figuren (siehe privates Repo `lump-family`); der Lump mit Brücke
+lässt sich jederzeit mit `install.ps1`, `install_hooks.py` und `flash.ps1` neu einrichten.
