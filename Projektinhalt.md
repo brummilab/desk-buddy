@@ -147,7 +147,7 @@ Die Lump-Einrichtung wurde auf Wunsch vollständig vom Arbeitslaptop entfernt:
 - Brücke und Lump Control gestoppt und aus dem Autostart genommen (`install.ps1 -Uninstall`).
 - Das von der Brücke versteckt gestartete klassische Outlook beendet (Support-Postfach-Zähler entfällt damit).
 - Laufzeitordner `~/.desk-buddy` gelöscht (Einstellungen, Töne, Protokolle, Jira-Token).
-- Noch zu tun: Jira-API-Token „Lump“ im Atlassian-Konto widerrufen.
+- Jira-API-Token „Lump“ im Atlassian-Konto widerrufen (vom Nutzer bestätigt).
 
 Auf dem Board laufen stattdessen eigenständige Figuren (siehe privates Repo `lump-family`); der Lump mit Brücke
 lässt sich jederzeit mit `install.ps1`, `install_hooks.py` und `flash.ps1` neu einrichten.
